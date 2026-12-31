@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System design</title><style>
+:root{color-scheme:light dark;--bg:#fcfbf7;--fg:#243430;--accent:#14644f;--line:#d3dbd4;--soft:#f0f3ed}
+@media(prefers-color-scheme:dark){:root{--bg:#17201f;--fg:#e4ece7;--accent:#94d7b6;--line:#40504b;--soft:#26322e}}
+*{box-sizing:border-box}html{scroll-padding-top:5rem}body{background:var(--bg);color:var(--fg);margin:0;padding-top:3.7rem;font:17px/1.7 system-ui,sans-serif}
+header{background:var(--bg);border-bottom:1px solid var(--line);position:fixed;inset:0 0 auto;z-index:1}
+nav,main{max-width:48rem;margin:auto;padding:0 1.2rem}nav{height:3.7rem;display:flex;align-items:center;gap:.7rem}
+nav strong{flex:1}nav a{padding:.16rem .65rem}a{color:var(--accent);text-underline-offset:.18em}
+nav [aria-current]{background:var(--accent);color:var(--bg);border-radius:.3rem}main{padding-bottom:5rem}
+h1,h2,h3{line-height:1.24;text-wrap:balance}h1{font-size:clamp(2.5rem,8vw,4.3rem);margin:1em 0 .35em}
+h2{margin:2.3em 0 .8em;padding-top:.6em;border-top:1px solid var(--line)}h3{margin:1.9em 0 .5em}
+img{width:auto;max-width:100%;max-height:32rem;display:block;margin:1.3rem auto;background:#f7f8f4;border-radius:.5rem}
+pre{overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-radius:.5rem;padding:1rem;font-size:.88em}
+code{font-family:ui-monospace,monospace}.scroll{overflow:auto}table{border-collapse:collapse;font-size:.91em}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:.55rem}th{background:var(--soft)}
+@media print{header{display:none}pre{white-space:pre-wrap}img{max-height:18rem}h2,h3{break-after:avoid}}
+</style></head><body><header><nav><strong>System design</strong><a href="index.html" hreflang="uz" lang="uz">UZ</a> <a href="en.html" hreflang="en" lang="en" aria-current="page">EN</a></nav></header>
+<main><h1>System design</h1>
+<p>One driver is available at branch 27. Two riders request that driver at the same time. Both maps can show the car, yet only one booking may succeed. Follow that decision from the first network request to storage, caching, event delivery and a complete system design.</p>
+<h2>Contents</h2>
+<ol>
+<li><a href="#foundations">From computer to server</a></li>
+<li><a href="#scaling">Scaling the service</a></li>
+<li><a href="#data">Data systems</a></li>
+<li><a href="#cache">Caching and freshness</a></li>
+<li><a href="#events">Events and messaging</a></li>
+<li><a href="#design">Interview and three worked designs</a></li>
+</ol>
+<p>Each chapter ends with a checkpoint. Numerical examples are design assumptions. Replace them with measurements from your own service to see when the design choice changes.</p>
+<h2 id="foundations">1. From computer to server</h2>
+<h3>Hardware and time</h3>
+<p>A network interface receives bytes, a CPU executes instructions, RAM holds the working set, and persistent storage retains completed writes across restarts under its durability guarantees. A map marker can tolerate losing one location update. A confirmed payment needs a recoverable record.</p>
+<h3>OS and programs</h3>
+<p>A program on disk becomes a process with an address space when it runs. Threads execute within that space. The OS schedules runnable threads and exposes files and sockets through system calls. A runtime can wait for many sockets and resume work when one becomes ready. Blocking on I/O and spending time executing instructions require different remedies.</p>
+<p>Languages and runtimes offer different paths to executable instructions. Go commonly compiles ahead of time. A JVM can interpret bytecode and compile frequently executed paths. Profile before changing languages. If 70 ms of an 80 ms request is a database wait, halving the other 10 ms brings total latency to 75 ms.</p>
+<p><a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">Operating Systems: Three Easy Pieces</a> · <a href="https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html">JVM structure</a></p>
+<h3>Trace one request</h3>
+<p><img src="images/request.png" alt="DNS lookup, secure connection, request and commit" /></p>
+<p>For a fresh HTTP/2 connection, resolve the service name, establish TCP, negotiate TLS and then send the HTTP request. A connection pool may reuse an established connection. HTTP/3 uses QUIC. If the server commits a booking but the connection drops before the response, the rider cannot infer the outcome from the timeout alone.</p>
+<p><strong>Checkpoint.</strong> Design a retry after a lost response. Persist a unique request key, its request fingerprint and outcome atomically with the booking. A repeated key with the same payload can return the stored outcome. A different payload with that key is a conflict.</p>
+<p><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview">MDN HTTP overview</a> · <a href="https://www.rfc-editor.org/rfc/rfc9110">HTTP semantics</a> · <a href="https://docs.stripe.com/api/idempotent_requests">Stripe idempotent requests</a></p>
+<h2 id="scaling">2. Scaling the service</h2>
+<h3>Vertical and horizontal scaling</h3>
+<p>Vertical scaling gives one machine more capacity. Horizontal scaling distributes requests across instances. Measure where the time goes. If CPU is saturated on application servers, another instance may help. If workers are waiting on the same locked row, more workers may increase contention.</p>
+<p><img src="images/scaling-1.svg" alt="Kubernetes application before scale-out" /></p>
+<p><img src="images/scaling-2.svg" alt="Kubernetes application after scale-out" /></p>
+<p>Compare the number and placement of application Pods before and after scaling. A Pod is Kubernetes' smallest deployable unit. Replicating the application creates a new question: can any healthy replica handle the rider's next request?</p>
+<p>Images 1-2 © The Kubernetes Authors, unchanged, <a href="https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/">source illustrations</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+<h3>Load balancing and state</h3>
+<p>A load balancer selects a ready backend. Round robin works well for similar workers and similar requests. Least-connections can help with uneven connection lifetimes, although a connection count does not measure CPU cost. For a rolling deploy, stop assigning new work to the departing instance and drain existing connections.</p>
+<p>A stateless API keeps authoritative booking state outside the individual worker. A stateful WebSocket gateway owns live connections for a while. Sticky routing may improve locality, but reconnecting to a different machine still needs a recovery path.</p>
+<p><a href="https://sre.google/sre-book/load-balancing-frontend/">Google SRE on load balancing</a> · <a href="https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/">Kubernetes scaling</a></p>
+<h3>CDN and capacity</h3>
+<p>A content delivery network serves reusable objects from edge locations. A versioned map tile is a good candidate. Separate shared public assets from authenticated responses. If an object is missing at the edge, the first request can still reach the origin.</p>
+<p><strong>Checkpoint.</strong> A tested instance meets the latency target at 90 requests/s. For a peak of 270 requests/s with one instance unavailable, the minimum is <code>ceil(270 / 90) + 1 = 4</code>. This assumes even distribution and an unconstrained downstream database. Test the degraded condition under load.</p>
+<p><a href="https://www.cloudflare.com/learning/cdn/what-is-a-cdn/">Cloudflare CDN overview</a></p>
+<h2 id="data">3. Data systems</h2>
+<h3>ACID and one driver</h3>
+<p>A booking changes availability and creates a ride. Atomicity commits these changes together. Consistency depends on declared invariants and correct transaction logic. Isolation governs concurrent observations. Durability makes a successfully committed change recoverable under the configured failure assumptions. A transaction boundary alone does not prevent every race at every isolation level.</p>
+<p>Run in a fresh PostgreSQL database. The conditional update claims driver 27. The insert consumes only the row actually claimed. Under PostgreSQL's default Read Committed isolation, a competing update waits as needed and rechecks the predicate. Zero inserted rows means no booking for this attempt.</p>
+<pre><code class="language-sql">CREATE TABLE drivers (
+    id integer PRIMARY KEY,
+    available boolean NOT NULL
+);
+CREATE TABLE rides (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    driver_id integer NOT NULL REFERENCES drivers,
+    rider_id integer NOT NULL
+);
+INSERT INTO drivers VALUES (27, true);
+
+WITH claimed AS (
+    UPDATE drivers SET available = false
+    WHERE id = 27 AND available
+    RETURNING id
+)
+INSERT INTO rides (driver_id, rider_id)
+SELECT id, 101 FROM claimed
+RETURNING id, driver_id, rider_id;
+</code></pre>
+<p><a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL transactions</a> · <a href="https://www.postgresql.org/docs/current/transaction-iso.html">Isolation and concurrent updates</a></p>
+<h3>Choose storage from an access pattern</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Model</th>
+<th>Trade-off</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Do trip, driver and charge agree?</td>
+<td>Relational</td>
+<td>Keys and transactions protect related facts.</td>
+</tr>
+<tr>
+<td>Where is session 27?</td>
+<td>Key-value</td>
+<td>Direct lookup is cheap. Other predicates need another access path.</td>
+</tr>
+<tr>
+<td>Read a whole vehicle profile</td>
+<td>Document</td>
+<td>Embedding helps reads and can duplicate mutable facts.</td>
+</tr>
+<tr>
+<td>Recent events in one branch</td>
+<td>Wide-column</td>
+<td>Choose partition and ordering keys around the query.</td>
+</tr>
+<tr>
+<td>Connections between stops</td>
+<td>Graph</td>
+<td>Model nodes and traverse edges along the requested path.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Write down two frequent reads and one invariant. A profile assembled from several documents may cost another read. Assigning the same driver to two active trips is a correctness failure. Those two costs lead to different storage choices.</p>
+<h3>Locating a row and placing the data</h3>
+<p><img src="images/btree.png" alt="B-tree leaf containing key 27" /></p>
+<p>In a B-tree lookup, separators route the search down to a leaf. For the newest rides by driver, put the driver equality key first and the ordered ride ID next. A range can continue along adjacent leaves. Inspect the actual plan and row counts as data grows. An index costs space and additional writes.</p>
+<pre><code class="language-sql">CREATE INDEX rides_driver_history ON rides (driver_id, id DESC);
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, rider_id FROM rides
+WHERE driver_id = 27 ORDER BY id DESC LIMIT 10;
+</code></pre>
+<p>Replication copies a dataset. Sharding divides ownership of different keys. Replicas can serve tolerant reads and support failover. A shard key determines where a write lands and which queries must visit several shards. Measure skew by key. A geographic split can overload the busiest city even if average CPU looks low.</p>
+<p><strong>Checkpoint.</strong> A stale replica lists a driver who has already accepted a ride. Let reads nominate candidates, then use the authoritative conditional write to confirm assignment. On a conflict, try the next candidate.</p>
+<p><a href="https://www.postgresql.org/docs/current/btree.html">PostgreSQL B-tree</a> · <a href="https://www.postgresql.org/docs/current/warm-standby.html">PostgreSQL standby</a> · <a href="https://www.mongodb.com/docs/manual/sharding/">MongoDB sharding</a></p>
+<h2 id="cache">4. Caching and freshness</h2>
+<h3>Saving an expensive read</h3>
+<p><img src="images/cache.png" alt="Cache lookup, hit and refill on miss" /></p>
+<p>With cache-aside, the application owns the lookup and refill. Read-through moves that responsibility behind a cache interface. A 90% hit rate on 100 independent reads means about 10 origin reads if misses do not trigger extra work. Record both the hit rate and the latency of a miss. A failing cache must not send unlimited refill traffic to the database.</p>
+<h3>Expiry and validation</h3>
+<p>Jitter spreads expiry across keys. It does little for a single hot key whose readers miss together. Coalesce concurrent refills for that key. Choose the upper TTL from the maximum tolerable staleness and include refill time in that budget.</p>
+<p>The first response carries a freshness lifetime and a validator. After expiry the client can conditionally revalidate. A 304 avoids retransmitting the representation body, but still costs a round trip. Use a cache key that distinguishes different representations and control whether personalized responses may be stored by shared caches.</p>
+<pre><code class="language-http">HTTP/1.1 200 OK
+Cache-Control: public, max-age=27
+ETag: &quot;branch-27-v3&quot;
+
+{&quot;branch&quot;:27,&quot;name&quot;:&quot;Central&quot;}
+</code></pre>
+<pre><code class="language-http">GET /branches/27 HTTP/1.1
+Host: example.test
+If-None-Match: &quot;branch-27-v3&quot;
+</code></pre>
+<h3>Deferred writes and convergence</h3>
+<p>With cache-aside, a concurrent reader can refill an old value just after a writer invalidates the key. A version check at refill time or a short TTL can reduce the impact. Write-behind requires a durable handoff if an acknowledgement promises persistence. It is one source of delayed visibility. Asynchronous replication can also produce eventual consistency.</p>
+<p><strong>Checkpoint.</strong> For a profile picture and a charge, state what a stale read could cost. A versioned image can be cached for reuse. Charge creation needs a unique operation key and a durable transaction even when a cached status page lags.</p>
+<p><a href="https://www.rfc-editor.org/rfc/rfc9111">HTTP caching, RFC 9111</a> · <a href="https://aws.amazon.com/builders-library/caching-challenges-and-strategies/">AWS caching strategies</a> · <a href="https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala">Scaling Memcache at Facebook</a></p>
+<h2 id="events">5. Events and messaging</h2>
+<h3>From command to event</h3>
+<p>A command asks for a change. An event records a fact. The outbox protects the handoff from the database to a message broker: commit the ride and its pending event together. A relay publishes pending rows and records progress. If it crashes after publishing but before recording success, the event may be sent again.</p>
+<p><img src="images/events.png" alt="Outbox, broker, independent queues and consumers" /></p>
+<h3>Delivery and recovery</h3>
+<p>For at-least-once processing, assume duplicates. A unique <code>(consumer, event_id)</code> alongside the database effect lets a retry skip work already committed. An external effect such as sending a notification needs its own idempotency key or delivery record and a recovery policy. Publisher confirms and consumer acknowledgements cover different links of the chain.</p>
+<h3>Independent subscriptions</h3>
+<p>A work queue spreads tasks among competing workers. Pub/sub gives each intended subscription its own stream of work. For ride events, route by ride ID when per-ride ordering matters and include a version to detect late updates. Cap retries with backoff and route persistently failing messages to a dead-letter queue for inspection and controlled replay.</p>
+<p><strong>Checkpoint.</strong> With two workers the backlog grows at <code>270 - 180 = 90/s</code>. Four workers give a net drain of <code>360 - 270 = 90/s</code>, so 2,700 queued records take 30 seconds to clear. This assumes equal processing costs and enough downstream capacity.</p>
+<p><a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html">AWS transactional outbox</a> · <a href="https://www.rabbitmq.com/tutorials/tutorial-two-python">RabbitMQ work queues</a> · <a href="https://www.rabbitmq.com/tutorials/tutorial-three-python">Publish/subscribe</a> · <a href="https://www.rabbitmq.com/docs/confirms">Acknowledgements</a></p>
+<h2 id="design">6. Interview and three worked designs</h2>
+<h3>Requirements and estimates</h3>
+<p>Agree on actors, operations, invariants and what is out of scope. Set an observable target, such as 99% of valid booking requests receiving a decision within 300 ms over a rolling 28 days. Specify whether refusals are correct outcomes. Averages alone hide slow users. Estimate peak request rate, bytes and retention independently.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Artifact</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0-5 min</td>
+<td>One user journey and an invariant</td>
+</tr>
+<tr>
+<td>5-10 min</td>
+<td>Peak load with units and assumptions</td>
+</tr>
+<tr>
+<td>10-20 min</td>
+<td>API, records and request path</td>
+</tr>
+<tr>
+<td>20-30 min</td>
+<td>Hottest key or failure and recovery</td>
+</tr>
+<tr>
+<td>30-35 min</td>
+<td>Alternative and a measurable trigger</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://sre.google/workbook/implementing-slos/">Google SRE on defining SLOs</a></p>
+<h3>A Twitter-style feed</h3>
+<p>With fan-out on write, a new post enqueues deliveries to followers' inboxes. Timeline reads are then relatively cheap. With fan-out on read, fetch recent posts for followed authors and merge at request time. Reads cost more, but publishing no longer depends on follower count. Use the unique pair <code>(user_id, post_id)</code> to deduplicate an inbox retry.</p>
+<p>At an allocated rate of 27,000 inbox entries/s, delivering to 2.7 million followers takes at least 100 seconds before retries and competing posts. A hybrid design merges high-fan-out authors at read time. Switch based on fan-out completion lag and read latency. In a partial outage, serve an older timeline with a cursor, and let workers catch up. Visibility checks still apply to previously materialized entries.</p>
+<h3>A WhatsApp-style chat</h3>
+<p>Track routes from devices to gateways. Store each message once per sender request ID, assign a conversation sequence, and push to connected recipients. A client reconnects with its last contiguous sequence, fetches missing messages and deduplicates by message ID. One user may have several devices. Keep the durable message log independent of ephemeral socket routes.</p>
+<p>A million mostly idle sockets and a million active senders have different costs. Measure per-connection memory, message rate, TLS overhead and bandwidth. If 1% of the connected clients each send one message per second, that is 10,000 inbound messages/s before group fan-out. A gateway failure can cause a reconnect wave. Clients should reconnect with backoff and jitter. The sizing and protocol choices here are exercise assumptions.</p>
+<p><a href="https://www.rfc-editor.org/rfc/rfc6455">WebSocket protocol</a> · <a href="https://sre.google/sre-book/handling-overload/">Google SRE on overloaded systems</a></p>
+<h3>Uber-style driver matching</h3>
+<p><img src="images/matching.png" alt="Location updates, candidate lookup and atomic assignment" /></p>
+<p>Index the most recent location by spatial cell and driver ID. Uber published H3, a hierarchical grid that can group nearby locations. Our exercise uses H3 to collect candidates in the pickup cell and adjacent cells. Tune resolution to local density. At a cell boundary a driver just across the line may be closer than one in the same cell.</p>
+<p>A grid is a candidate filter. Compare estimated travel time for the shortlist, then atomically claim one available driver. A conflict means trying the next candidate within the rider's deadline. Expire unanswered offers. Track time to a successful match, stale-candidate rate and conflicts per attempt. These endpoints and thresholds illustrate one possible dispatch service.</p>
+<p><a href="https://www.uber.com/blog/h3/">Uber Engineering on H3</a> · <a href="https://h3geo.org/docs/api/traversal/">H3 grid traversal</a></p>
+<h3>Design review</h3>
+<p>A busy branch loses connectivity. A driver remains visible, a booking times out, and analytics receives two copies of an event. Identify the authoritative record, recovery action and metric for each symptom.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Recovery</th>
+<th>Metric</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Old map marker</td>
+<td>Exclude a candidate whose last signal is too old.</td>
+<td>Location age at match</td>
+</tr>
+<tr>
+<td>Timed-out booking</td>
+<td>Recover or retry the recorded decision with the same request key.</td>
+<td>Unknown-outcome rate</td>
+</tr>
+<tr>
+<td>Duplicate event</td>
+<td>Consult the consumer's durable deduplication record.</td>
+<td>Duplicate deliveries vs. duplicate effects</td>
+</tr>
+</tbody>
+</table></div>
+<p>For a second pass, read the OSTEP chapters on processes and memory, review overload in Google SRE, and apply the Memcache paper's discussion of concentrated read traffic to the feed exercise. For each design choice, write down one measured observation that would make you change it.</p>
+<p><a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">OSTEP</a> · <a href="https://sre.google/sre-book/handling-overload/">Google SRE</a> · <a href="https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala">USENIX Memcache paper</a></p>
+</main><script>
+document.querySelectorAll('nav a[hreflang]').forEach(link => {
+  link.addEventListener('click', () => {
+    const headings = [...document.querySelectorAll('main h2[id]')];
+    const target = document.getElementById(location.hash.slice(1));
+    const nearTop = target && target.getBoundingClientRect().top >= 0
+      && target.getBoundingClientRect().top < window.innerHeight / 2;
+    const here = nearTop ? target : headings.filter(h => h.getBoundingClientRect().top <= 110).at(-1);
+    link.hash = here ? here.id : '';
+  });
+});
+</script></body></html>

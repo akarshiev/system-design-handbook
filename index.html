@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tizim dizayni</title><style>
+:root{color-scheme:light dark;--bg:#fcfbf7;--fg:#243430;--accent:#14644f;--line:#d3dbd4;--soft:#f0f3ed}
+@media(prefers-color-scheme:dark){:root{--bg:#17201f;--fg:#e4ece7;--accent:#94d7b6;--line:#40504b;--soft:#26322e}}
+*{box-sizing:border-box}html{scroll-padding-top:5rem}body{background:var(--bg);color:var(--fg);margin:0;padding-top:3.7rem;font:17px/1.7 system-ui,sans-serif}
+header{background:var(--bg);border-bottom:1px solid var(--line);position:fixed;inset:0 0 auto;z-index:1}
+nav,main{max-width:48rem;margin:auto;padding:0 1.2rem}nav{height:3.7rem;display:flex;align-items:center;gap:.7rem}
+nav strong{flex:1}nav a{padding:.16rem .65rem}a{color:var(--accent);text-underline-offset:.18em}
+nav [aria-current]{background:var(--accent);color:var(--bg);border-radius:.3rem}main{padding-bottom:5rem}
+h1,h2,h3{line-height:1.24;text-wrap:balance}h1{font-size:clamp(2.5rem,8vw,4.3rem);margin:1em 0 .35em}
+h2{margin:2.3em 0 .8em;padding-top:.6em;border-top:1px solid var(--line)}h3{margin:1.9em 0 .5em}
+img{width:auto;max-width:100%;max-height:32rem;display:block;margin:1.3rem auto;background:#f7f8f4;border-radius:.5rem}
+pre{overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-radius:.5rem;padding:1rem;font-size:.88em}
+code{font-family:ui-monospace,monospace}.scroll{overflow:auto}table{border-collapse:collapse;font-size:.91em}
+th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:.55rem}th{background:var(--soft)}
+@media print{header{display:none}pre{white-space:pre-wrap}img{max-height:18rem}h2,h3{break-after:avoid}}
+</style></head><body><header><nav><strong>Tizim dizayni</strong><a href="index.html" hreflang="uz" lang="uz" aria-current="page">UZ</a> <a href="en.html" hreflang="en" lang="en">EN</a></nav></header>
+<main><h1>Tizim dizayni</h1>
+<p>27-raqamli filialda bitta mashina bo'sh. Ikki yo'lovchi bir paytda uni chaqirdi. Xarita ikkalasiga ham shu mashinani ko'rsatishi mumkin. Ammo safar faqat bittasiga tasdiqlanishi kerak. Bu savolni olti bob davomida kuzatamiz: so'rovning serverga kelishi, yukni taqsimlash, ma'lumot saqlash, cache, hodisalar va butun tizimni loyihalash.</p>
+<h2>Mundarija</h2>
+<ol>
+<li><a href="#foundations">Kompyuterdan servergacha</a></li>
+<li><a href="#scaling">Yuklama oshganda</a></li>
+<li><a href="#data">Ma'lumotni saqlash</a></li>
+<li><a href="#cache">Cache va yangilik darajasi</a></li>
+<li><a href="#events">Hodisa va xabar yetkazish</a></li>
+<li><a href="#design">Dizayn suhbati va uch loyiha</a></li>
+</ol>
+<p>Har bob oxirida natijasi tekshiriladigan mashq bor. Raqamlar mashq uchun tanlangan. Ularni o'z tizimingizdan o'lchangan raqamlar bilan almashtirib, qaror qayerda o'zgarishini tekshiring.</p>
+<h2 id="foundations">1. Kompyuterdan servergacha</h2>
+<h3>Temir va vaqt</h3>
+<p>Telefon xaritada mashinalarni ko'rsatadi. GPS nuqta yuborganda serverning network card'i baytlarni qabul qiladi. CPU ko'rsatmalarni bajaradi. RAM hozir ishlanayotgan ma'lumotni saqlaydi. SSD elektr uzilgandan keyin ham yozilgan ma'lumotni saqlashga xizmat qiladi. Oxirgi taxminiy joylashuvni tez yangilash va tasdiqlangan to'lovni saqlash ikki xil talab.</p>
+<h3>OS va dastur</h3>
+<p><em>Operating system</em> (OS) har bir ishlayotgan dasturga <em>process</em>, ya'ni alohida ish muhiti beradi. <em>Thread</em> shu muhitda bajariladigan ish oqimi. OS <em>scheduler</em> orqali qaysi thread CPU'da ishlashini tanlaydi. Dastur kelgan baytlarni <em>socket</em> orqali o'qiydi. Socket - ulanish bilan ishlash uchun OS bergan interfeys. Tarmoqdan javob kutayotgan thread butun vaqt CPU ishlatishi shart emas.</p>
+<p>Go'da so'rovni qabul qiladigan qismini kompilyator mashina ko'rsatmalariga aylantiradi. Java'da runtime bytecode'ni bajara oladi va tez-tez ishlatiladigan yo'llarni kompilyatsiya qilishi mumkin. Dasturchining vazifasi - til tanlashdan oldin vaqt qayerga ketayotganini topish. Agar 80 ms ning 70 ms qismi database javobini kutishga ketsa, handler hisobini ikki baravar tezlatish butun so'rovdan atigi 5 ms tejaydi.</p>
+<p><a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">Operating Systems: Three Easy Pieces</a> · <a href="https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-2.html">JVM structure</a></p>
+<h3>Bitta so'rovning yo'li</h3>
+<p><img src="images/request.png" alt="DNS lookup, secure connection, request and commit" /></p>
+<p>Yangi ulanishda avval <em>DNS</em> servis nomiga mos IP manzilni topadi. HTTP/2 bilan ishlaydigan misolimizda TCP ishonchli bayt oqimini ochadi. TLS serverni tekshirish va trafikni shifrlashga xizmat qiladi. Keyin client HTTP orqali <code>POST /rides</code> yuboradi. Server haydovchini band qiladi va tasdiq yuboradi. DNS javobi yoki ulanish avvaldan saqlangan bo'lsa, shu ishlarning bir qismi keyingi so'rovda takrorlanmaydi.</p>
+<p><strong>Mashq.</strong> Tasdiq kelmadi. Client yana so'rov yuborsa-chi? Har bir band qilish urinishiga bitta <em>idempotency key</em> bering. Server kalit va natijani band qilish bilan bir transaction'da saqlaydi. Takrorlangan so'rov birinchi natijani qaytaradi. Boshqa mazmundagi so'rov shu kalitni ishlatsa, uni rad eting.</p>
+<p><a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview">MDN HTTP overview</a> · <a href="https://www.rfc-editor.org/rfc/rfc9110">HTTP semantics</a> · <a href="https://docs.stripe.com/api/idempotent_requests">Stripe idempotent requests</a></p>
+<h2 id="scaling">2. Yuklama oshganda</h2>
+<h3>Bitta katta server yoki bir nechta nusxa</h3>
+<p><em>Vertical scaling</em> bir serverga ko'proq CPU yoki RAM berishdir. Bu usul bir nusxali dasturga tez yordam beradi, lekin qurilmaning chegarasi va nosozlik nuqtasi qoladi. <em>Horizontal scaling</em> bir ishni bajaradigan bir nechta nusxa ochadi. Nusxalar ortida bitta sekin database turgan bo'lsa, yana server qo'shish database navbatini uzaytirishi ham mumkin.</p>
+<p><img src="images/scaling-1.svg" alt="Kubernetes application before scale-out" /></p>
+<p><img src="images/scaling-2.svg" alt="Kubernetes application after scale-out" /></p>
+<p>Ikki rasmni solishtiring. <em>Pod</em> - Kubernetes ishga tushirib, boshqaradigan eng kichik birlik. Ikkinchi rasmda dastur bir necha Pod'da ishlaydi. Endi istalgan nusxa so'rovga javob bera olishi uchun umumiy holat qayerda turishini hal qilamiz.</p>
+<p>Images 1-2 © The Kubernetes Authors, unchanged, <a href="https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/">source illustrations</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+<h3>Load balancer va state</h3>
+<p><em>Load balancer</em> so'rovni sog'lom nusxalardan biriga yuboradi. <em>Round robin</em> nusxalarni navbat bilan tanlaydi. Uzoq yashovchi ulanishlar turli vaqt band bo'lsa, faol ulanishi kamroq nusxani tanlash mumkin. <em>Readiness check</em> nusxa yangi trafik olishga tayyormi, shuni tekshiradi. Deploy paytida avval yangi trafikni to'xtatib, mavjud ulanishlarga tugash uchun vaqt bering.</p>
+<p><em>State</em> - keyingi so'rovga kerak bo'ladigan holat. A nusxa haydovchini faqat o'z RAM'ida band qilsa, B nusxa uni bo'sh deb o'ylashi mumkin. Stateless API bandlikni umumiy database'dan tekshiradi. Chat ulanishi esa ayni process bilan bog'liq. Bunday stateful xizmatga qayta ulanish va holatni tiklash rejasi kerak.</p>
+<p><a href="https://sre.google/sre-book/load-balancing-frontend/">Google SRE on load balancing</a> · <a href="https://kubernetes.io/docs/tutorials/kubernetes-basics/scale/scale-intro/">Kubernetes scaling</a></p>
+<h3>CDN va sig'im</h3>
+<p><em>CDN</em> statik fayl nusxasini foydalanuvchiga yaqin <em>edge</em> serverda saqlaydi. Logotip yoki versiyalangan xarita rasmi edge'dan kelishi mumkin. Haydovchining jonli joylashuvi tez o'zgaradi. Uni hamma uchun uzoq saqlash eski joylashuv yoki boshqa odamga tegishli ma'lumotni ko'rsatishi mumkin.</p>
+<p><strong>Mashq.</strong> Peak yuklama 270 so'rov/s. Bir nusxa kerakli kechikish chegarasida 90 so'rov/s ko'taradi, deb o'lchadik. Uchta nusxa aynan 270 beradi. Bittasi o'chganda ham talabni bajarish uchun kamida to'rtta kerak. Peak kutilgandan yuqori bo'lishi yoki load teng taqsimlanmasligi uchun alohida zaxira hisoblang.</p>
+<p><a href="https://www.cloudflare.com/learning/cdn/what-is-a-cdn/">Cloudflare CDN overview</a></p>
+<h2 id="data">3. Ma'lumotni saqlash</h2>
+<h3>ACID va bitta haydovchi</h3>
+<p><em>Transaction</em> birga tasdiqlanadigan amallar guruhi. Band qilishda haydovchi holatini o'zgartirish va safar yozuvini yaratish birga bajarilishi kerak. <strong>Atomicity</strong> ikkala amalni birga tasdiqlaydi yoki bekor qiladi. <strong>Consistency</strong> saqlangan holat belgilangan qoidalarga mos bo'lishini talab qiladi. Qoidani dasturchi to'g'ri ifodalashi kerak. <strong>Isolation</strong> parallel ishlarning bir-biriga qanday ko'rinishini belgilaydi. <strong>Durability</strong> tasdiqlangan yozuvning belgilangan sozlamalar va saqlash kafolatlari doirasida tiklanishidir.</p>
+<p>Quyidagini bo'sh PostgreSQL bazasida bitta ulanishda bajaring. Keyin <code>WITH</code> bilan boshlangan buyruqni boshqa yo'lovchi uchun ham bajaring. Birinchisi safar ID'sini qaytaradi. Ikkinchisiga bo'sh natija keladi. Bu qisqa misol haydovchini band qilish qoidasini tekshiradi. Ishlaydigan servisda 1-bobdagi takroriy so'rov kalitini ham saqlang. Dastur aynan shu holatda boshqa haydovchi qidiradi.</p>
+<pre><code class="language-sql">CREATE TABLE drivers (
+    id integer PRIMARY KEY,
+    available boolean NOT NULL
+);
+CREATE TABLE rides (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    driver_id integer NOT NULL REFERENCES drivers,
+    rider_id integer NOT NULL
+);
+INSERT INTO drivers VALUES (27, true);
+
+WITH claimed AS (
+    UPDATE drivers SET available = false
+    WHERE id = 27 AND available
+    RETURNING id
+)
+INSERT INTO rides (driver_id, rider_id)
+SELECT id, 101 FROM claimed
+RETURNING id, driver_id, rider_id;
+</code></pre>
+<p><a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL transactions</a> · <a href="https://www.postgresql.org/docs/current/transaction-iso.html">Isolation and concurrent updates</a></p>
+<h3>Savoldan ma'lumot modeliga</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Savol</th>
+<th>Model</th>
+<th>Qarorning narxi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Safar, haydovchi va to'lov mosmi?</td>
+<td>Relational</td>
+<td>Foreign key va transaction yordam beradi.</td>
+</tr>
+<tr>
+<td>27-session qayerda?</td>
+<td>Key-value</td>
+<td>Kalit bilan o'qish oson. Boshqa maydon bo'yicha qidiruvga index kerak.</td>
+</tr>
+<tr>
+<td>Mashina profilini to'liq ochish</td>
+<td>Document</td>
+<td>Bir o'qishda ko'p maydon keladi. Takrorlangan faktlarni yangilash qiyinlashadi.</td>
+</tr>
+<tr>
+<td>Filialdagi so'nggi hodisalar</td>
+<td>Wide-column</td>
+<td>Partition key va vaqt tartibini oldindan tanlaysiz.</td>
+</tr>
+<tr>
+<td>Ikki bekat orasidagi bog'lanish</td>
+<td>Graph</td>
+<td>Tugun va qirralar bo'ylab yurish qulay.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Tanlovda eng ko'p bajariladigan ikki so'rovni va buzilishi mumkin bo'lmagan bitta qoidani yozing. Masalan, profil sahifasi bir nechta hujjatdan yig'ilishi mumkin. Ikki safarga bitta haydovchini band qilib qo'yish esa biznes xatosi. Ikkinchi muammo uchun yozish paytidagi kafolat muhim.</p>
+<h3>B-tree, replica va shard</h3>
+<p><img src="images/btree.png" alt="B-tree leaf containing key 27" /></p>
+<p><em>B-tree index</em> kalitlarni tartib bilan saqlaydi. Yuqori sahifa qaysi bolaga o'tishni bildiradi. Pastdagi <em>leaf</em> mos yozuvga olib boradi. 27-raqamli haydovchining eng so'nggi safarlarini izlasak, index boshida haydovchi ID'si, undan keyin tartiblash kaliti turishi foydali. Quyidagi misolda katta safar ID'si avval chiqariladi. Har safar yozilganda index ham yangilanadi. Juda kichik jadvalda hammasini o'qish arzonroq chiqishi mumkin.</p>
+<pre><code class="language-sql">CREATE INDEX rides_driver_history ON rides (driver_id, id DESC);
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, rider_id FROM rides
+WHERE driver_id = 27 ORDER BY id DESC LIMIT 10;
+</code></pre>
+<p><em>Replication</em> bir xil yozuvlardan bir necha serverda nusxa saqlaydi. Asinxron replica oxirgi safarni hali olmagan bo'lishi mumkin. Tasdiqdan keyin darhol ko'rsatiladigan safarni primary'dan o'qing yoki replica yetib kelganini tekshiring. <em>Sharding</em> yozuvlarni serverlarga bo'lib beradi. Filial bo'yicha bo'lsangiz, eng band filial bitta shard'ni to'ldirishi mumkin. Har bir shard'ning o'z replica'si bo'lishi ham mumkin.</p>
+<p><strong>Mashq.</strong> 27-filialdagi bandlikni replica bo'sh deb ko'rsatdi. Yakuniy qarorni qayerda qabul qilasiz? Primary'da yuqoridagi shartli yozuvni ishlating. Replica yoki cache haydovchini nomzod sifatida ko'rsatishi mumkin.</p>
+<p><a href="https://www.postgresql.org/docs/current/btree.html">PostgreSQL B-tree</a> · <a href="https://www.postgresql.org/docs/current/warm-standby.html">PostgreSQL standby</a> · <a href="https://www.mongodb.com/docs/manual/sharding/">MongoDB sharding</a></p>
+<h2 id="cache">4. Cache va yangilik darajasi</h2>
+<h3>Qimmat o'qishni kamaytirish</h3>
+<p><img src="images/cache.png" alt="Cache lookup, hit and refill on miss" /></p>
+<p><em>Cache</em> tez-tez kerak bo'ladigan natijaning qisqa muddatli nusxasi. <em>Cache-aside</em> usulida dastur avval cache'dan qidiradi. Topsa <em>hit</em>, topmasa <em>miss</em>. Miss bo'lganda bazadan o'qiydi, nusxani cache'ga yozadi va javob beradi. 27-filial haqida bir xil 100 ta so'rovdan 90 tasi cache'da topilsa, odatiy holatda bazaga 10 ta o'qish boradi.</p>
+<h3>TTL, jitter va ETag</h3>
+<p><em>TTL</em> nusxani qancha vaqt yangi deb ishlatish mumkinligini belgilaydi. Bir vaqtda saqlangan mingta kalitning muddati bir onda tugasa, bazaga so'rov yog'iladi. TTL'ga kichik tasodifiy farq (<em>jitter</em>) qo'shing. Masalan, 27 soniyaga 0-5 soniya qo'shsak, muddat 27-32 soniya. Bitta juda mashhur kalit uchun parallel miss'larni bitta yuklashga birlashtirish ham kerak.</p>
+<p>HTTP'da <em>ETag</em> resurs ko'rinishining versiya belgisi. Quyidagi misolda client nusxani 27 soniya yangi deb oladi. Keyin mavjud belgini <code>If-None-Match</code> bilan yuboradi. Versiya o'zgarmagan bo'lsa, server <code>304</code> qaytaradi va client mavjud body'ni ishlatadi. Versiya o'zgarganda yangi body va ETag bilan <code>200</code> keladi.</p>
+<pre><code class="language-http">HTTP/1.1 200 OK
+Cache-Control: public, max-age=27
+ETag: &quot;branch-27-v3&quot;
+
+{&quot;branch&quot;:27,&quot;name&quot;:&quot;Central&quot;}
+</code></pre>
+<pre><code class="language-http">GET /branches/27 HTTP/1.1
+Host: example.test
+If-None-Match: &quot;branch-27-v3&quot;
+</code></pre>
+<h3>Kechikkan yozuv</h3>
+<p><em>Write-through</em> usulida yozish yo'li asosiy saqlash joyi bilan cache'ni muvofiqlashtiradi. <em>Write-behind</em> o'zgarishni keyinroq asosiy joyga yetkazadi. Bu javobni tezlatishi mumkin, lekin navbat yo'qolsa tasdiqlangan yozuv ham yo'qolishi ehtimoli bor. <em>Eventual consistency</em> - yangi o'zgarishlar to'xtasa va yetkazish davom etsa, nusxalar oxirida bir holatga kelishi. Bu atama aniq kechikish chegarasini bermaydi.</p>
+<p>Bitta eski qiymat qaytib kelishining yana bir yo'li bor. O'quvchi cache'da qiymat topolmay bazadan eski nusxani oldi. Shu orada boshqa so'rov bazani yangilab, cache'ni tozaladi. Birinchi so'rov endi eski qiymatni cache'ga qayta yozishi mumkin. Versiyani tekshirib yozish yoki qisqa TTL eskirish ta'sirini kamaytiradi.</p>
+<p><strong>Mashq.</strong> Haydovchi rasmi bir daqiqa eski ko'rinsa mayli, lekin to'lov ikki marta olinmasligi kerak. Rasm uchun versiyalangan URL va CDN tanlang. To'lov uchun yagona request key va transaction ishlating. Cache'dagi to'lov holatini faqat ko'rsatish uchun o'qing.</p>
+<p><a href="https://www.rfc-editor.org/rfc/rfc9111">HTTP caching, RFC 9111</a> · <a href="https://aws.amazon.com/builders-library/caching-challenges-and-strategies/">AWS caching strategies</a> · <a href="https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala">Scaling Memcache at Facebook</a></p>
+<h2 id="events">5. Hodisa va xabar yetkazish</h2>
+<h3>Buyruqdan hodisagacha</h3>
+<p><code>BookRide</code> - bajarilishi so'ralgan buyruq (<em>command</em>). U rad etilishi mumkin. <code>RideBooked</code> - sodir bo'lgan fakt (<em>event</em>). Safarni saqlab bo'lgach notification va analytics alohida ishlashi mumkin. Agar servis avval database'ga yozib, keyin broker'ga yuborishdan oldin o'chsa, safar bor, xabar esa yo'q. <em>Transactional outbox</em> safar va yuboriladigan event'ni bitta transaction'da saqlaydi.</p>
+<p><img src="images/events.png" alt="Outbox, broker, independent queues and consumers" /></p>
+<h3>Queue, acknowledgement va qayta urinish</h3>
+<p><em>Queue</em> ishni consumer bo'shaguncha ushlab turadi. Bitta queue'ni tinglayotgan ikki worker odatda ishni bo'lishadi. Worker natijani saqlagach <em>acknowledgement</em> (ack), ya'ni qabul qilib ishlov berganini tasdiqlaydi. Natija yozilib, ack yo'qolsa, o'sha xabar yana kelishi mumkin. <code>event_id</code> va consumer nomini yagona juft kalit qilib, natija bilan bir transaction'da saqlang.</p>
+<h3>Pub/sub va fan-out</h3>
+<p><em>Pub/sub</em> bitta nashrni bir nechta mustaqil obunaga tarqatadi. <em>Fan-out</em> shu tarqalish jarayoni. Notification va analytics har biri o'z queue'sida nusxa oladi. Analytics sekinlashsa, xabar yuboruvchi worker uning ortida kutmasligi kerak. Queue chuqurligini va eng eski xabar yoshini ikkala obunada alohida kuzating.</p>
+<p><strong>Mashq.</strong> Sekundiga 270 event keladi. Bitta worker sekundiga 90 tasini tugatadi. Ikkita worker bilan navbat har soniyada 90 taga o'sadi. To'rtinchi worker ham ishga tushib, jami tezlik 360 ga yetsa, kelish tezligi o'zgarmagan sharoitda 2700 ta yig'ilgan event 30 soniyada tugaydi.</p>
+<p><a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html">AWS transactional outbox</a> · <a href="https://www.rabbitmq.com/tutorials/tutorial-two-python">RabbitMQ work queues</a> · <a href="https://www.rabbitmq.com/tutorials/tutorial-three-python">Publish/subscribe</a> · <a href="https://www.rabbitmq.com/docs/confirms">Acknowledgements</a></p>
+<h2 id="design">6. Dizayn suhbati va uch loyiha</h2>
+<h3>Talab va hisob</h3>
+<p>Suhbat boshida foydalanuvchi qilishi kerak bo'lgan ishni ayting. &quot;Yo'lovchi haydovchi chaqiradi&quot; - <em>functional requirement</em>, ya'ni xizmat bajaradigan vazifa. &quot;So'rovlarning 99 foiziga 300 ms ichida javob beramiz&quot; - o'lchanadigan sifat talabi. Shu maqsadning kuzatiladigan o'lchovi <em>SLI</em>, tanlangan chegarasi <em>SLO</em> deyiladi. O'lchovni qayerda va qaysi vaqt oralig'ida olishingizni kelishib oling.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Bosqich</th>
+<th>Suhbatda yoziladigan natija</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0-5 min</td>
+<td>Asosiy foydalanish holati va buzilmas qoida</td>
+</tr>
+<tr>
+<td>5-10 min</td>
+<td>Peak yuklama, birliklar, taxminlar</td>
+</tr>
+<tr>
+<td>10-20 min</td>
+<td>API, saqlanadigan yozuv va so'rov yo'li</td>
+</tr>
+<tr>
+<td>20-30 min</td>
+<td>Eng band kalit yoki uzilish, tiklanish yo'li</td>
+</tr>
+<tr>
+<td>30-35 min</td>
+<td>Muqobil dizayn va qachon unga o'tish</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://sre.google/workbook/implementing-slos/">Google SRE on defining SLOs</a></p>
+<h3>A. Twitter turidagi feed</h3>
+<p>Vazifa - post yozish va kuzatilgan mualliflarning so'nggi postlarini sahifalab o'qish. <code>POST /posts</code> postni saqlaydi. <code>GET /feed?cursor=...</code> keyingi sahifani oladi. Barqaror cursor uchun oxirgi postning vaqti va ID'sini birga saqlang. <code>posts</code> mualliflik tarixi, <code>follows</code> obunalar, <code>inbox(user_id, post_id)</code> esa oldindan tayyorlangan feed. Inbox qayta yaratilishi mumkin.</p>
+<p><em>Fan-out on write</em> post yozilganda har bir kuzatuvchining inbox'iga yozuv qo'shadi. Feed'ni ochish tezlashadi, post tarqatishdagi ish ko'payadi. <em>Fan-out on read</em> esa kuzatilgan mualliflarning postlarini o'qish vaqtida yig'adi.</p>
+<p><strong>Mashhurlik muammosi.</strong> Muallifning 2,7 million kuzatuvchisi bor. Worker'lar uning postiga sekundiga jami 27 000 ta inbox yozuvi ajratsa, hammaga tarqatishning quyi chegarasi 100 soniya. Feed 2 soniyada yangilanishi talab qilinsa, shu muallif uchun postni o'qish paytida qo'shib ko'ring. Oddiy mualliflar uchun tayyor inbox qoladi. O'chirilgan post yoki yopiq profil uchun o'qish vaqtida ruxsatni qayta tekshiring.</p>
+<h3>B. WhatsApp turidagi chat</h3>
+<p>Bu mashqda 1 million ochiq ulanish bor. Client doimiy <em>WebSocket</em> ulanishini gateway'da saqlaydi. Jo'natuvchi <code>client_message_id</code> beradi. Server xabarni suhbat tarixiga saqlab, keyin qabul qilganini tasdiqlaydi. Qabul qiluvchining gateway'i xabarni uning telefoniga yetkazadi. &quot;Server saqladi&quot;, &quot;qurilmaga yetdi&quot; va &quot;o'qildi&quot; uch xil holat.</p>
+<p>Telefon qayta ulanganda oxirgi uzluksiz olingan xabar raqamini bildiradi. Server suhbat tarixidan yetishmagan xabarlarni yuboradi. Bir xil ID takror kelsa, telefon uni bitta xabar qilib ko'rsatadi. Shu yo'l bilan gateway qayta ishga tushganda ham tarix tiklanadi.</p>
+<p>Bir gateway yuklama sinovida maqsadli kechikishda 25 000 ta ulanishni ko'tardi, deb olaylik. 1 million ulanishga 40 ta gateway kerak. Har birini sinovdagi sig'imning 80 foizida ishlatsak, 50 ta kerak. Shunda bittasi o'chgandan keyin ham qolganlar 80 foizdan oshmasin desak, 51 ta ajratamiz. Sekundiga yuboriladigan xabarlar sonini alohida hisoblang.</p>
+<p><a href="https://www.rfc-editor.org/rfc/rfc6455">WebSocket protocol</a> · <a href="https://sre.google/sre-book/handling-overload/">Google SRE on overloaded systems</a></p>
+<h3>C. Uber turidagi qidiruv</h3>
+<p><img src="images/matching.png" alt="Location updates, candidate lookup and atomic assignment" /></p>
+<p>Haydovchi har 5 soniyada GPS koordinatasi va vaqtini yuboradi. 27 000 faol haydovchi sekundiga o'rtacha 5400 ta yangilanish beradi. Eski signal kechiksa, yangi joylashuv ustidan yozmasligi kerak. Har bir haydovchi uchun kuzatuv vaqti yoki versiyasini solishtiring. So'nggi signal belgilangan yoshdan o'tsa, haydovchini nomzodlar ro'yxatidan chiqaring.</p>
+<p>Yo'lovchi so'rov yuborganda uning katagi va qo'shni kataklarni tekshiring. Kam nomzod topilsa, doirani xarajat va vaqt chegarasigacha kengaytiring. Nomzodlarni masofa bo'yicha qisqartiring, so'ng yo'ldagi yetib kelish vaqti (<em>ETA</em>) bilan tartiblang. Daryo yoki bir tomonlama ko'cha sabab xaritada yaqin mashina yo'lda uzoq bo'lishi mumkin. Tanlangan haydovchini 3-bobdagi atomar yozuv bilan band qiling.</p>
+<p><a href="https://www.uber.com/blog/h3/">Uber Engineering on H3</a> · <a href="https://h3geo.org/docs/api/traversal/">H3 grid traversal</a></p>
+<h3>Yakuniy mashq</h3>
+<p>Filial 27 tig'iz vaqtda uzilib qoldi. Xaritada haydovchi hali ko'rinadi, booking so'roviga timeout keldi, analytics ikki nusxa event oldi. Har bir belgi uchun haqiqat qayerda saqlanishini, qanday tiklanishni va nimani o'lchashni yozing. Javobingizni jadval bilan solishtiring.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Belgi</th>
+<th>Tiklanish</th>
+<th>O'lchov</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Eski xarita nuqtasi</td>
+<td>Oxirgi signal yoshini tekshiring, nomzodni chiqarib turing.</td>
+<td>Location age at match</td>
+</tr>
+<tr>
+<td>Natijasi noma'lum booking</td>
+<td>Bitta request key bilan saqlangan qarorni o'qing yoki yana so'rang.</td>
+<td>Unknown-outcome rate</td>
+</tr>
+<tr>
+<td>Takrorlangan event</td>
+<td>Consumer va event ID bo'yicha avvalgi ishlovni tekshiring.</td>
+<td>Duplicate deliveries vs. duplicate effects</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mustaqil o'qish tartibi: avval OSTEP'dan process va xotira bo'limlarini, keyin Google SRE'dan overload bobini o'qing. Oxirida Memcache maqolasidan eng band kalit haqidagi fikrni feed misoliga qo'llang. Har bir tanlovga uni o'zgartirishga majbur qiladigan bitta o'lchov yozing.</p>
+<p><a href="https://pages.cs.wisc.edu/~remzi/OSTEP/">OSTEP</a> · <a href="https://sre.google/sre-book/handling-overload/">Google SRE</a> · <a href="https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala">USENIX Memcache paper</a></p>
+</main><script>
+document.querySelectorAll('nav a[hreflang]').forEach(link => {
+  link.addEventListener('click', () => {
+    const headings = [...document.querySelectorAll('main h2[id]')];
+    const target = document.getElementById(location.hash.slice(1));
+    const nearTop = target && target.getBoundingClientRect().top >= 0
+      && target.getBoundingClientRect().top < window.innerHeight / 2;
+    const here = nearTop ? target : headings.filter(h => h.getBoundingClientRect().top <= 110).at(-1);
+    link.hash = here ? here.id : '';
+  });
+});
+</script></body></html>
